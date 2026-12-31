@@ -1,0 +1,615 @@
+<!doctype html>
+<html lang="id">
+	<head>
+		<meta charset="utf-8" />
+		<meta
+			name="viewport"
+			content="width=device-width, initial-scale=1, viewport-fit=cover"
+		/>
+		<link
+			rel="shortcut icon"
+			href="./logo finora 100px .png"
+			type="image/x-icon"
+		/>
+		<title>Finora</title>
+		<link
+			rel="stylesheet"
+			href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+		/>
+		<script src="https://cdn.tailwindcss.com"></script>
+		<style>
+			body {
+				font-family: "Plus Jakarta Sans", system-ui, sans-serif;
+				font-variant-numeric: tabular-nums;
+			}
+			.card {
+				background: #fff;
+				border-radius: 24px;
+				box-shadow:
+					0 1px 2px rgba(15, 23, 42, 0.04),
+					0 8px 24px -12px rgba(15, 23, 42, 0.08);
+			}
+			.fade {
+				animation: fade 0.25s ease;
+			}
+			@keyframes fade {
+				from {
+					opacity: 0;
+					transform: translateY(6px);
+				}
+			}
+			@media (prefers-reduced-motion: reduce) {
+				.fade {
+					animation: none;
+				}
+			}
+			.noscroll::-webkit-scrollbar {
+				display: none;
+			}
+			button:focus-visible,
+			select:focus-visible,
+			input:focus-visible {
+				outline: 2px solid #6366f1;
+				outline-offset: 2px;
+			}
+		</style>
+	</head>
+	<body class="bg-[#f6f6f4] text-slate-900 antialiased">
+		<div class="max-w-6xl mx-auto px-4 sm:px-6 pb-28 md:pb-10">
+			<header class="flex flex-wrap items-center justify-between gap-3 py-5">
+				<div class="flex items-center gap-3">
+					<!-- <span
+						class="w-10 h-10 rounded-2xl bg-slate-900 text-white text-sm font-extrabold flex items-center justify-center"
+						>Rp</span
+					> -->
+					<img
+						src="./logo finora.png"
+						alt="Logo Finora"
+						class="w-16 mx-3 text-white text-sm font-extrabold flex items-center justify-center"
+					/>
+					<div>
+						<div class="font-extrabold leading-tight text-4xl">Finora</div>
+						<p id="status" class="text-xs text-slate-500">Mengambil data...</p>
+						<button
+							type="button"
+							id="switch"
+							class="hidden text-xs font-semibold text-indigo-600 py-1"
+						></button>
+					</div>
+				</div>
+				<div class="flex items-center gap-2">
+					<div
+						id="people"
+						class="flex bg-white rounded-full p-1 shadow-sm"
+					></div>
+					<button
+						type="button"
+						id="reload"
+						aria-label="Muat ulang"
+						title="Muat ulang"
+						class="w-11 h-11 rounded-full bg-white shadow-sm flex items-center justify-center text-slate-600 hover:text-slate-900"
+					></button>
+				</div>
+			</header>
+
+			<nav
+				id="menu"
+				aria-label="Menu"
+				class="fixed md:static z-10 bottom-0 inset-x-0 bg-white/95 backdrop-blur border-t md:border-0 md:bg-transparent flex justify-around md:justify-start md:gap-2 px-2 py-2 md:p-0 md:mb-6"
+			></nav>
+
+			<div class="flex items-end justify-between gap-3 mb-4">
+				<h1
+					id="title"
+					class="text-2xl sm:text-3xl font-extrabold tracking-tight"
+				></h1>
+				<select
+					id="month"
+					aria-label="Pilih bulan"
+					class="h-11 rounded-full bg-white shadow-sm px-4 text-sm font-semibold"
+				></select>
+			</div>
+			<div
+				id="notice"
+				class="hidden rounded-2xl bg-amber-100 px-4 py-3 mb-4 text-sm font-semibold text-amber-900"
+			></div>
+			<main id="content" class="space-y-4"></main>
+		</div>
+
+		<div
+			id="picker"
+			role="dialog"
+			aria-modal="true"
+			aria-labelledby="picker-title"
+			class="hidden fixed inset-0 z-20 bg-[#101944]/60 backdrop-blur-sm flex items-center justify-center p-4"
+		>
+			<div class="card w-full max-w-sm p-6 text-center">
+				<h2 id="picker-title" class="text-xl font-extrabold">
+					Kamu masuk sebagai siapa?
+				</h2>
+				<p class="text-sm text-slate-500 mt-1 mb-5">
+					Pilih namamu untuk melanjutkan.
+				</p>
+				<div id="picker-list" class="space-y-2"></div>
+			</div>
+		</div>
+
+		<script>
+			// ===== PENGATURAN =====
+			const SHEET_ID = "13jm9kdrzysnGv6xkp_3kcO9oxQXijsVZdJreDZB4bSo";
+
+			// ===== DATA (dibaca langsung dari Google Sheets) =====
+			// Siapa yang membuka dashboard ini. Tidak disimpan, jadi ditanya lagi setiap web dibuka
+			let ME = "";
+			let users = {},
+				categories = [],
+				funds = [],
+				ledger = [],
+				loadedAt = "";
+
+			// Ambil satu tab. Sheets harus dibagikan "siapa saja yang memiliki link: Pelihat".
+			// Memakai elemen script supaya tetap jalan walau file dibuka dengan klik dua kali.
+			function getTab(name) {
+				return new Promise((resolve, reject) => {
+					const callback = "tab_" + name + "_" + Date.now();
+					const script = document.createElement("script");
+					const done = () => {
+						clearTimeout(timer);
+						delete window[callback];
+						script.remove();
+					};
+					const fail = () => {
+						done();
+						reject(
+							new Error(
+								"Gagal membaca tab " +
+									name +
+									". Cek internet dan izin berbagi Sheets.",
+							),
+						);
+					};
+					const timer = setTimeout(fail, 15000);
+					window[callback] = (res) => {
+						if (res.status === "error") return fail();
+						done();
+						const head = res.table.cols.map((col) => col.label);
+						const rows = res.table.rows.map((row) =>
+							Object.fromEntries(head.map((h, i) => [h, cellValue(row.c[i])])),
+						);
+						resolve(rows.filter((r) => r[head[0]] !== ""));
+					};
+					script.onerror = fail;
+					script.src = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?headers=1&sheet=${encodeURIComponent(name)}&tqx=out:json;responseHandler:${callback}&t=${Date.now()}`;
+					document.body.appendChild(script);
+				});
+			}
+			// Sel kosong menjadi '', sel bertipe tanggal memakai teks yang tampil di Sheets
+			const cellValue = (c) =>
+				!c || c.v === null ? "" : String(c.v).startsWith("Date(") ? c.f : c.v;
+			const num = (v) => Number(v) || 0;
+
+			async function loadData() {
+				const [u, c, f, l] = await Promise.all(
+					["Users", "Categories", "Funds", "Ledger"].map(getTab),
+				);
+				users = Object.fromEntries(u.map((r) => [r.user_id, r.display_name]));
+				categories = c.map((r) => ({
+					id: r.category_id,
+					user: r.user_id,
+					alloc: r.allocation,
+					name: r.category_name,
+				}));
+				funds = f.map((r) => ({
+					id: r.fund_id,
+					user: r.user_id,
+					name: r.fund_name,
+					usable: String(r.usable).toUpperCase() === "TRUE",
+				}));
+				ledger = l.map((r) => ({
+					id: r.transaction_id,
+					user: r.user_id,
+					type: r.type,
+					alloc: r.allocation,
+					from: r.from_id,
+					to: r.to_id,
+					amount: num(r.amount),
+					desc: r.description,
+					date: String(r.transaction_date),
+					extra: [
+						r.living_amount,
+						r.saving_amount,
+						r.playing_amount,
+						r.living_pct,
+						r.saving_pct,
+						r.playing_pct,
+					].map(num),
+				}));
+				loadedAt = new Date().toLocaleString("id-ID");
+			}
+
+			// ===== PERHITUNGAN =====
+			const ALLOCS = ["LIVING", "SAVING", "PLAYING"];
+			const LABEL = { LIVING: "Living", SAVING: "Saving", PLAYING: "Playing" };
+			const TYPE = {
+				SALARY: "Gaji",
+				ALLOCATE: "Isi kategori",
+				TRANSFER: "Pindah dana",
+				EXPENSE: "Pengeluaran",
+				FUND_IN: "Dana tambahan",
+			};
+			const sum = (list) => list.reduce((s, r) => s + r.amount, 0);
+			const rp = (n) =>
+				(n < 0 ? "−" : "") + "Rp" + Math.abs(n).toLocaleString("id-ID");
+			const nameOf = (id) =>
+				(
+					categories.find((c) => c.id === id) ||
+					funds.find((f) => f.id === id) ||
+					{}
+				).name || "";
+			const state = {
+				view: "ringkasan",
+				user: ME,
+				month: "",
+				filter: "semua",
+				query: "",
+			};
+
+			function compute() {
+				const all = ledger.filter((r) => r.user === state.user); // untuk saldo
+				const period = all.filter((r) => r.date.startsWith(state.month)); // untuk bulan terpilih
+				const balanceOf = (id) =>
+					sum(all.filter((r) => r.to === id)) -
+					sum(all.filter((r) => r.from === id));
+				const cats = categories
+					.filter((c) => c.user === state.user)
+					.map((c) => ({ ...c, balance: balanceOf(c.id) }));
+				const salaries = all.filter((r) => r.type === "SALARY");
+				const allocs = ALLOCS.map((key, i) => {
+					const total = salaries.reduce((s, r) => s + r.extra[i], 0);
+					const spent = sum(
+						all.filter((r) => r.type === "EXPENSE" && r.alloc === key),
+					);
+					const list = cats.filter((c) => c.alloc === key);
+					const inCat = list.reduce((s, c) => s + c.balance, 0);
+					const free = total - spent - inCat;
+					return {
+						key,
+						total,
+						spent,
+						inCat,
+						free,
+						list,
+						progress:
+							total - spent ? Math.round((inCat / (total - spent)) * 100) : 0,
+					};
+				});
+				const fundList = funds
+					.filter((f) => f.user === state.user)
+					.map((f) => ({
+						...f,
+						balance: balanceOf(f.id),
+						in: sum(all.filter((r) => r.to === f.id)),
+						out: sum(all.filter((r) => r.from === f.id)),
+					}));
+				return {
+					period,
+					cats,
+					allocs,
+					fundList,
+					income: sum(period.filter((r) => r.type === "SALARY")),
+					expense: sum(period.filter((r) => r.type === "EXPENSE" && r.alloc)),
+					balance: sum(salaries) - allocs.reduce((s, a) => s + a.spent, 0),
+					free: allocs.reduce((s, a) => s + a.free, 0),
+				};
+			}
+
+			// ===== TAMPILAN =====
+			const esc = (t) =>
+				String(t).replace(
+					/[&<>"]/g,
+					(c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c],
+				);
+			const dateText = (d) =>
+				new Date(d + "T00:00:00").toLocaleDateString("id-ID", {
+					day: "numeric",
+					month: "short",
+					year: "numeric",
+				});
+			const where = (r) =>
+				r.type === "SALARY"
+					? "Gaji"
+					: r.type === "TRANSFER"
+						? `${nameOf(r.from)} → ${nameOf(r.to)}`
+						: nameOf(r.from || r.to);
+			const newest = (list) =>
+				[...list].sort(
+					(a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id),
+				);
+
+			const icon = (paths) =>
+				`<svg aria-hidden="true" viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
+			const ICON = {
+				ringkasan: icon('<path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/>'),
+				kategori: icon(
+					'<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>',
+				),
+				transaksi: icon(
+					'<path d="M7 4v16M7 20l-4-4M7 4l4 4"/><path d="M17 20V4M17 4l4 4M17 20l-4-4"/>',
+				),
+				gaji: icon(
+					'<rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 10h18M16 15h2"/>',
+				),
+				dana: icon('<path d="M12 5v14M5 12h14"/>'),
+				reload: icon('<path d="M20 11a8 8 0 10-2 6"/><path d="M20 5v6h-6"/>'),
+				in: icon('<path d="M17 7L7 17M7 9v8h8"/>'),
+				out: icon('<path d="M7 17L17 7M9 7h8v8"/>'),
+				move: icon('<path d="M4 8h14l-3-3M20 16H6l3 3"/>'),
+			};
+			const THEME = {
+				LIVING: ["bg-indigo-500", "text-indigo-600"],
+				SAVING: ["bg-emerald-500", "text-emerald-600"],
+				PLAYING: ["bg-amber-500", "text-amber-600"],
+			};
+			const card = (inner, extra = "") =>
+				`<section class="card p-5 ${extra}">${inner}</section>`;
+			const empty = (text) =>
+				`<p class="text-sm text-slate-500 py-6 text-center">${text}</p>`;
+			const bar = (color, percent) =>
+				`<div class="h-1.5 rounded-full bg-slate-100 overflow-hidden"><div class="h-full rounded-full ${color}" style="width:${Math.max(0, Math.min(100, percent))}%"></div></div>`;
+
+			function txRow(r) {
+				const internal = r.type === "ALLOCATE" || r.type === "TRANSFER";
+				const value = r.type === "EXPENSE" ? -r.amount : r.amount;
+				const [shape, tone] = internal
+					? [ICON.move, "bg-slate-100 text-slate-600"]
+					: value < 0
+						? [ICON.out, "bg-rose-50 text-rose-600"]
+						: [ICON.in, "bg-emerald-50 text-emerald-600"];
+				const color = internal
+					? "text-slate-500"
+					: value < 0
+						? "text-rose-600"
+						: "text-emerald-600";
+				return `<li class="flex items-center gap-3 py-3">
+    <span class="w-10 h-10 shrink-0 rounded-2xl flex items-center justify-center ${tone}">${shape}</span>
+    <div class="min-w-0 flex-1"><div class="text-sm font-semibold truncate">${esc(r.desc)}</div><div class="text-xs text-slate-500">${esc(where(r))} · ${dateText(r.date)}</div></div>
+    <div class="text-sm font-bold whitespace-nowrap ${color}">${!internal && value > 0 ? "+" : ""}${rp(value)}</div></li>`;
+			}
+			const txList = (list) =>
+				list.length
+					? `<ul class="divide-y divide-slate-100">${list.map(txRow).join("")}</ul>`
+					: empty("Belum ada transaksi.");
+
+			const fundCards = (d) =>
+				d.fundList.length
+					? `<div class="grid sm:grid-cols-2 gap-4">${d.fundList
+							.map((f) =>
+								card(`
+  <div class="flex items-center justify-between gap-2"><span class="font-bold">${esc(f.name)}</span><span class="text-xs font-semibold rounded-full px-3 py-1 ${f.usable ? "bg-teal-50 text-teal-700" : "bg-slate-100 text-slate-600"}">${f.usable ? "Bisa dipakai" : "Simpan saja"}</span></div>
+  <div class="text-3xl font-extrabold tracking-tight mt-3">${rp(f.balance)}</div>
+  <div class="text-xs text-slate-500 mt-1">Masuk ${rp(f.in)} · Terpakai ${rp(f.out)}</div>`),
+							)
+							.join("")}</div>`
+					: card(empty("Belum ada dana tambahan."));
+
+			function hero(d) {
+				const total = d.allocs.reduce(
+					(s, a) => s + Math.max(0, a.total - a.spent),
+					0,
+				);
+				const stat = (label, value) =>
+					`<div><div class="text-xs text-slate-400">${label}</div><div class="text-base sm:text-lg font-bold">${rp(value)}</div></div>`;
+				return `<section class="rounded-[28px] bg-gradient-to-tr from-[#101944] via-[#152054] to-[#1b24ac] text-white p-6 sm:p-8">
+    <div class="text-sm text-slate-400">Total Saldo</div>
+    <div class="text-4xl sm:text-5xl font-extrabold tracking-tight mt-1">${rp(d.balance)}</div>
+    <div class="flex h-2 rounded-full overflow-hidden bg-white/10 mt-5 gap-0.5">${d.allocs.map((a) => `<div class="${THEME[a.key][0]}" style="width:${total ? (Math.max(0, a.total - a.spent) / total) * 100 : 0}%"></div>`).join("")}</div>
+    <div class="flex flex-wrap gap-4 mt-3 text-xs text-slate-300">${d.allocs.map((a) => `<span class="flex items-center gap-1.5"><i class="w-2 h-2 rounded-full ${THEME[a.key][0]}"></i>${LABEL[a.key]} ${rp(a.total - a.spent)}</span>`).join("")}</div>
+    <div class="grid grid-cols-2 sm:grid-cols-3 gap-4 mt-6 pt-5 border-t border-white/10">${stat("Total Gaji", d.income)}${stat("Total Pengeluaran", d.expense)}${stat("Belum Dialokasikan", d.free)}</div>
+  </section>`;
+			}
+
+			const allocCards = (d) =>
+				`<div class="grid md:grid-cols-3 gap-4">${d.allocs
+					.map((a) =>
+						card(`
+  <div class="flex items-center gap-2"><i class="w-2.5 h-2.5 rounded-full ${THEME[a.key][0]}"></i><h2 class="font-bold">${LABEL[a.key]}</h2><span class="ml-auto text-xs font-bold ${THEME[a.key][1]}">${a.progress}%</span></div>
+  <div class="text-2xl font-extrabold tracking-tight mt-3">${rp(a.total)}</div>
+  <div class="text-xs text-slate-500 mb-3">total alokasi</div>
+  ${bar(THEME[a.key][0], a.progress)}
+  <dl class="mt-4 space-y-1.5 text-sm">${[
+		["Di kategori", a.inCat],
+		["Belum dialokasikan", a.free],
+		["Terpakai", a.spent],
+	]
+		.map(
+			([l, v]) =>
+				`<div class="flex justify-between"><dt class="text-slate-500">${l}</dt><dd class="font-semibold">${rp(v)}</dd></div>`,
+		)
+		.join("")}</dl>`),
+					)
+					.join("")}</div>`;
+
+			const views = {
+				ringkasan: [
+					"Ringkasan",
+					"Beranda",
+					(d) =>
+						hero(d) +
+						allocCards(d) +
+						`<div class="grid lg:grid-cols-5 gap-4 items-start">${card(`<h2 class="font-bold mb-1">Transaksi terbaru</h2>${txList(newest(d.period).slice(0, 6))}`, "lg:col-span-3")}
+      ${card(`<h2 class="font-bold mb-3">Dana Tambahan</h2>${d.fundList.map((f) => `<div class="flex justify-between items-center py-3 border-t border-slate-100"><div><div class="text-sm font-semibold">${esc(f.name)}</div><div class="text-xs text-slate-500">${f.usable ? "Bisa dipakai" : "Simpan saja"}</div></div><div class="font-bold">${rp(f.balance)}</div></div>`).join("") || empty("Belum ada.")}`, "lg:col-span-2")}</div>`,
+				],
+				kategori: [
+					"Kategori",
+					"Kategori",
+					(d) =>
+						d.allocs
+							.map((a) =>
+								card(`
+    <div class="flex flex-wrap items-center justify-between gap-2 mb-4"><h2 class="font-bold text-lg flex items-center gap-2"><i class="w-2.5 h-2.5 rounded-full ${THEME[a.key][0]}"></i>${LABEL[a.key]}</h2><span class="text-xs text-slate-500">Total ${rp(a.total)} · Terpakai ${rp(a.spent)}</span></div>
+    <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">${a.list.map((c) => `<div class="rounded-2xl bg-slate-50 p-4"><div class="text-sm text-slate-500">${esc(c.name)}</div><div class="text-xl font-extrabold mt-1">${rp(c.balance)}</div></div>`).join("")}
+    <div class="rounded-2xl border border-dashed border-slate-300 p-4"><div class="text-sm text-slate-500">Belum dialokasikan</div><div class="text-xl font-extrabold mt-1 ${THEME[a.key][1]}">${rp(a.free)}</div></div></div>`),
+							)
+							.join(""),
+				],
+				transaksi: [
+					"Transaksi",
+					"Transaksi",
+					(d) => {
+						const q = state.query.toLowerCase();
+						const list = newest(d.period).filter(
+							(r) =>
+								(state.filter === "semua" ||
+									(state.filter === "masuk"
+										? r.type === "SALARY" || r.type === "FUND_IN"
+										: r.type === "EXPENSE")) &&
+								`${r.desc} ${where(r)}`.toLowerCase().includes(q),
+						);
+						const chips = [
+							["semua", "Semua"],
+							["masuk", "Pemasukan"],
+							["keluar", "Pengeluaran"],
+						]
+							.map(
+								([k, l]) =>
+									`<button type="button" data-filter="${k}" class="h-11 px-5 rounded-full text-sm font-semibold ${state.filter === k ? "bg-[#101944] text-white" : "bg-white text-slate-600 shadow-sm"}">${l}</button>`,
+							)
+							.join("");
+						return (
+							`<div class="flex flex-wrap gap-2">${chips}<input id="search" type="search" aria-label="Cari transaksi" placeholder="Cari lalu tekan Enter" value="${esc(state.query)}" class="flex-1 min-w-[200px] h-11 rounded-full bg-white shadow-sm px-5 text-sm"></div>` +
+							card(txList(list))
+						);
+					},
+				],
+				gaji: [
+					"Riwayat Gaji",
+					"Gaji",
+					(d) =>
+						newest(d.period.filter((r) => r.type === "SALARY"))
+							.map((r) =>
+								card(`
+    <div class="flex flex-wrap justify-between gap-2"><div><div class="font-bold">${esc(r.desc)}</div><div class="text-xs text-slate-500">${dateText(r.date)}</div></div><div class="text-2xl font-extrabold text-emerald-600">${rp(r.amount)}</div></div>
+    <div class="flex h-2 rounded-full overflow-hidden gap-0.5 my-4">${ALLOCS.map((k, i) => `<div class="${THEME[k][0]}" style="width:${r.extra[i + 3]}%"></div>`).join("")}</div>
+    <div class="grid grid-cols-3 gap-2 text-center">${ALLOCS.map((k, i) => `<div><div class="flex items-center gap-1.5 text-xs text-slate-500 justify-center"><i class="w-2 h-2 shrink-0 rounded-full ${THEME[k][0]}"></i>${LABEL[k]} ${r.extra[i + 3]}%</div><div class="text-sm font-bold">${rp(r.extra[i])}</div></div>`).join("")}</div>`),
+							)
+							.join("") || card(empty("Belum ada gaji.")),
+				],
+				dana: [
+					"Dana Tambahan",
+					"Dana",
+					(d) =>
+						fundCards(d) +
+						card(
+							`<h2 class="font-bold mb-1">Riwayat</h2>${txList(newest(d.period.filter((r) => d.fundList.some((f) => f.id === r.from || f.id === r.to))))}`,
+						),
+				],
+			};
+
+			function render() {
+				const data = compute();
+				document.getElementById("title").textContent = views[state.view][0];
+				document.getElementById("menu").innerHTML = Object.entries(views)
+					.map(
+						([k, v]) =>
+							`<button type="button" data-view="${k}" ${state.view === k ? 'aria-current="page"' : ""} class="min-h-[44px] flex flex-col md:flex-row items-center gap-0.5 md:gap-2 px-2 md:px-4 rounded-2xl md:rounded-full text-[11px] md:text-sm font-semibold ${state.view === k ? "text-slate-900 md:bg-[#101944] md:text-white" : "text-slate-400 md:text-slate-500 md:hover:bg-white"}">${ICON[k]}<span>${v[1]}</span></button>`,
+					)
+					.join("");
+				document.getElementById("people").innerHTML = Object.entries(users)
+					.map(
+						([id, n]) =>
+							`<button type="button" data-user="${esc(id)}" aria-pressed="${state.user === id}" class="h-9 px-4 rounded-full text-sm font-semibold ${state.user === id ? "bg-[#101944] text-white" : "text-slate-500"}">${esc(n)}</button>`,
+					)
+					.join("");
+				const notice = document.getElementById("notice");
+				notice.classList.toggle("hidden", !users[ME] || state.user === ME);
+				const switcher = document.getElementById("switch");
+				switcher.classList.toggle("hidden", !users[ME]);
+				switcher.textContent = `Masuk sebagai ${users[ME]} · Ganti`;
+				notice.textContent = `Kamu sedang melihat rekening ${users[state.user]}.`;
+				const content = document.getElementById("content");
+				content.innerHTML = views[state.view][2](data);
+			}
+
+			const monthSelect = document.getElementById("month");
+			const status = document.getElementById("status");
+			const reload = document.getElementById("reload");
+			reload.innerHTML = ICON.reload;
+
+			const picker = document.getElementById("picker");
+			function showPicker() {
+				document.getElementById("picker-list").innerHTML = Object.entries(users)
+					.map(
+						([id, n]) =>
+							`<button type="button" data-me="${esc(id)}" class="w-full h-12 rounded-full bg-[#101944] text-white font-semibold hover:bg-slate-700">${esc(n)}</button>`,
+					)
+					.join("");
+				picker.classList.remove("hidden");
+			}
+			function chooseMe(id) {
+				ME = state.user = id;
+				picker.classList.add("hidden");
+			}
+
+			function fillSelects() {
+				if (!users[state.user]) state.user = Object.keys(users)[0] || ME;
+				const months = [...new Set(ledger.map((r) => r.date.slice(0, 7)))]
+					.sort()
+					.reverse();
+				monthSelect.innerHTML =
+					'<option value="">Semua bulan</option>' +
+					months
+						.map(
+							(m) =>
+								`<option value="${esc(m)}">${new Date(m + "-01T00:00:00").toLocaleDateString("id-ID", { month: "long", year: "numeric" })}</option>`,
+						)
+						.join("");
+				if (!months.includes(state.month)) state.month = "";
+				monthSelect.value = state.month;
+			}
+
+			async function refresh() {
+				status.textContent = "Mengambil data...";
+				try {
+					await loadData();
+					fillSelects();
+					if (!users[ME]) showPicker();
+					render();
+					status.textContent = "Diperbarui " + loadedAt;
+				} catch (err) {
+					status.textContent = err.message;
+				}
+			}
+
+			reload.onclick = refresh;
+			monthSelect.onchange = (e) => {
+				state.month = e.target.value;
+				render();
+			};
+			document.addEventListener("click", (e) => {
+				const b = e.target.closest("button");
+				if (!b || b.id === "reload") return;
+				if (b.id === "switch") return showPicker();
+				if (b.dataset.me) chooseMe(b.dataset.me);
+				if (b.dataset.view) {
+					state.view = b.dataset.view;
+					window.scrollTo(0, 0);
+				}
+				if (b.dataset.filter) state.filter = b.dataset.filter;
+				if (b.dataset.user) state.user = b.dataset.user;
+				render();
+				const content = document.getElementById("content");
+				content.classList.remove("fade");
+				void content.offsetWidth;
+				content.classList.add("fade");
+			});
+			document.addEventListener("change", (e) => {
+				if (e.target.id === "search") {
+					state.query = e.target.value;
+					render();
+				}
+			});
+			render();
+			refresh();
+		</script>
+	</body>
+</html>
